@@ -1,0 +1,6 @@
+{
+  "name": "prompt-bar",
+  "version": "0.1.0",
+  "description": "A bar above the prompt: rings for context and 5-hour/7-day usage, the prompt cache's warm minutes, and a Master prompt button that rewrites your draft.",
+  "types": "./types/index.d.ts"
+}
