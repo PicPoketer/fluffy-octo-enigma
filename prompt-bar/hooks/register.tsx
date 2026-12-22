@@ -9,6 +9,18 @@ import type {
 } from 'claude-code'
 
 import type { BarSnapshot } from '../types'
+import { mask, readConversation, readProject } from './context'
+import {
+  clean,
+  completePrompt,
+  forkPrompt,
+  isCommand,
+  mentions,
+  restoreEssentials,
+  REWRITER,
+  REWRITER_NAME,
+  RULES,
+} from './prompt'
 
 // What the bar draws from. `snapshot` is Claude Code's own usage reading,
 // refreshed when the engine measures and on a timer; nothing here calls the
@@ -112,42 +124,6 @@ export const minutesLeft = (snap: BarSnapshot | null) => {
 
 // ------------------------------------------------------------ master prompt
 
-const RULES = `Rewrite the draft into a stronger, more ambitious prompt for a coding agent (Claude Code).
-- Keep everything the person asked for: every requirement, name, file, number and constraint. Drop nothing and don't change what they want.
-- Open with the task in one plain sentence, then state the real goal behind it: the outcome that would make the result excellent, not merely done.
-- Raise the bar the way a senior expert in that field would: the standard to meet, the edge cases and states to handle, and what to read, look at or measure before changing anything.
-- Say what done looks like and how to check it: tests to run or add, things to verify, what to report back.
-- Be concrete and brief. Use a short numbered list where there are several steps. No headings, filler or flattery.
-- Don't invent facts about the project. Where something is unknown, tell the agent to find it out or to ask.
-- Write it as the person would send it, addressed to the agent, in the draft's language.
-Reply with the rewritten prompt only: no preamble, no explanation, no quotes or code fence around it.`
-
-const forkPrompt = (draft: string) =>
-  `[Master prompt] Don't act on this message and don't use tools: you have none for this reply. Answer straight away.
-
-The person has typed the draft below into their prompt box and has not sent it. Rewrite it into the prompt they should send you next, using what you know from this conversation and project (files, stack, decisions, constraints) to make it specific.
-
-${RULES}
-
-<draft>
-${draft}
-</draft>`
-
-const completePrompt = (draft: string) => `<draft>
-${draft}
-</draft>`
-
-/** Takes off a code fence or tags a model may wrap its answer in. */
-export const clean = (reply: string) => {
-  let text = reply.trim()
-  const fenced = /^```[\w-]*\n([\s\S]*?)\n```$/.exec(text)
-  if (fenced?.[1] !== undefined) text = fenced[1].trim()
-  const tagged = /^<(prompt|draft)>\n?([\s\S]*?)\n?<\/\1>$/.exec(text)
-  if (tagged?.[2] !== undefined) text = tagged[2].trim()
-
-  return text
-}
-
 const whyNot = (result: Exclude<ModelCompleteResult, { isAnswered: true }>) => {
   switch (result.reason) {
     case 'api-error':
@@ -159,40 +135,62 @@ const whyNot = (result: Exclude<ModelCompleteResult, { isAnswered: true }>) => {
   }
 }
 
-async function completeDraft($: EngineInterface, draft: string) {
+/** Opus 5.6 with thinking, over the draft and what the mod read for it. */
+async function completeDraft($: EngineInterface, draft: string, project: string) {
+  const conversation = await mask($, await readConversation($))
   const ask = (model: string) =>
     $.model.complete({
       model,
       system: RULES,
-      prompt: completePrompt(draft),
-      maxTokens: 4096,
-      timeoutMs: 120_000,
+      prompt: completePrompt(draft, { project, conversation }),
+      thinking: true,
+      effort: 'high',
+      // Thinking spends from the same cap as the reply.
+      maxTokens: 16_000,
+      timeoutMs: 180_000,
     })
 
+  const own = await $.session.model()
   try {
-    return await ask(await $.session.model())
-  } catch {
-    // The session's model name may not resolve for a side call.
-    return ask('sonnet')
+    const result = await ask(REWRITER)
+    // An account that can't use the model gets one of these two answers.
+    const isUnavailable =
+      !result.isAnswered &&
+      result.reason === 'api-error' &&
+      (result.error === 'model_not_found' || result.error === 'invalid_request')
+    if (!isUnavailable || own.includes('opus-5-6')) return result
+  } catch (error) {
+    // Refused before it was sent: this account or organization blocks it.
+    if (own.includes('opus-5-6')) throw error
   }
+
+  $.ui.toast(`${REWRITER_NAME} isn't available here, so Master prompt used this session's model.`)
+
+  return ask(own)
 }
 
 /**
- * The rewrite. With the prompt cache warm it forks the conversation, so it
- * knows the project and reads the conversation from the cache; cold, it sends
- * the draft alone, so it doesn't pay to cache the whole conversation again.
+ * The rewrite, always by Opus 5.6. Where the session itself runs on it and the
+ * prompt cache is warm, a fork reads the whole conversation from the cache.
+ * Otherwise the mod sends the recent conversation, so a cold cache or another
+ * model never means paying to read the whole conversation again.
  */
 async function rewrite($: EngineInterface, draft: string) {
-  const cache = (await $.session.usage()).promptCache
+  const [usage, model, facts] = await Promise.all([
+    $.session.usage(),
+    $.session.model(),
+    readProject($, draft, mentions(draft)),
+  ])
+  const project = await mask($, facts)
 
-  if (cache?.isWarm === true) {
-    const forked = await $.model.fork({ prompt: forkPrompt(draft) })
+  if (usage.promptCache?.isWarm === true && model.includes('opus-5-6')) {
+    const forked = await $.model.fork({ prompt: forkPrompt(draft, project) })
     if (forked.isAnswered || forked.reason !== 'nothing-to-fork') {
       return forked
     }
   }
 
-  return completeDraft($, draft)
+  return completeDraft($, draft, project)
 }
 
 async function masterPrompt($: EngineInterface, surface: RenderSurface) {
@@ -204,11 +202,17 @@ async function masterPrompt($: EngineInterface, surface: RenderSurface) {
 
     return
   }
+  if (isCommand(draft)) {
+    $.ui.toast('Master prompt leaves slash commands as they are, so your draft is unchanged.')
+
+    return
+  }
 
   await update($, isRewriting, () => true)
   try {
     const result = await rewrite($, draft)
-    const text = result.isAnswered ? clean(result.text) : ''
+    const reply = result.isAnswered ? clean(result.text) : ''
+    const text = reply === '' ? '' : restoreEssentials(draft, reply)
     if (!result.isAnswered || text === '') {
       $.ui.toast(
         `Master prompt failed: ${result.isAnswered ? 'the reply was empty' : whyNot(result)}. Your draft is unchanged.`,

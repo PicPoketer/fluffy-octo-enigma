@@ -55,11 +55,17 @@ function engine(on: On, options: { cacheMinutes: number | null; draft: string })
     fills: [] as string[],
     copies: [] as string[],
     toasts: [] as string[],
-    completes: [] as string[],
+    completes: [] as { prompt: string; model: string; effort?: string; thinking?: boolean }[],
     forks: [] as string[],
     reply: 'Add a pricing section with three plans. The real goal is signups.',
     changeDraftDuringRewrite: false,
     isOverloaded: false,
+    sessionModel: 'claude-opus-5-6',
+    /** What asking for Opus 5.6 by name comes to. */
+    opus: 'works' as 'works' | 'model_not_found' | 'invalid_request',
+    /** The project on disk; empty is a folder with nothing readable in it. */
+    files: {} as Record<string, string>,
+    opened: [] as string[],
   }
 
   on('session.start', (_, e) => ({ cwd: e.cwd }))
@@ -75,7 +81,44 @@ function engine(on: On, options: { cacheMinutes: number | null; draft: string })
         : usage,
     }
   })
-  on('session.model', () => ({ value: 'claude-opus-5-5' }))
+  on('session.model', () => ({ value: world.sessionModel }))
+  on('session.root', () => ({ value: '/work/tidewater' }))
+  on('session.redact', (_, e) => ({ value: e.text.replaceAll('sk-live-123', '[REDACTED]') }))
+  on('session.messages', () => ({
+    value: [
+      { role: 'user' as const, text: 'people ask what lessons cost', toolUses: [] },
+      { role: 'assistant' as const, text: 'Shall I take a 100 euro deposit? sk-live-123', toolUses: [] },
+    ],
+  }))
+  on('process.run', (_, e) => {
+    const [, verb, ...rest] = e.argv
+    const names = Object.keys(world.files)
+    const word = rest.at(-1) ?? ''
+    const stdout =
+      verb === 'ls-files'
+        ? names.join('\n')
+        : verb === 'grep'
+          ? names.filter(name => world.files[name]?.toLowerCase().includes(word)).join('\n')
+          : ''
+
+    return {
+      value: {
+        exitCode: names.length === 0 ? 128 : 0,
+        stdout,
+        stderr: '',
+        isStdoutTruncated: false,
+        isStderrTruncated: false,
+      },
+    }
+  })
+  on('fs.read', (_, e) => {
+    const name = e.path.replace('/work/tidewater/', '')
+    world.opened.push(name)
+    const text = world.files[name]
+    if (text === undefined) throw new Error(`ENOENT ${name}`)
+
+    return { value: text }
+  })
   on('prompt.read', () => ({ value: { text: world.box, cursor: world.box.length } }))
   on('prompt.fill', (_, e) => {
     world.fills.push(e.text)
@@ -94,7 +137,23 @@ function engine(on: On, options: { cacheMinutes: number | null; draft: string })
     return { value: undefined }
   })
   on('model.complete', (_, e) => {
-    world.completes.push(e.prompt)
+    world.completes.push({
+      prompt: e.prompt,
+      model: e.model,
+      effort: e.effort,
+      thinking: e.thinking,
+    })
+    if (world.opus !== 'works' && e.model === 'claude-opus-5-6') {
+      return {
+        value: {
+          isAnswered: false as const,
+          reason: 'api-error' as const,
+          status: world.opus === 'model_not_found' ? 404 : 400,
+          error: world.opus,
+          usage: USAGE_ZERO,
+        },
+      }
+    }
     if (world.changeDraftDuringRewrite) world.box += ' and a FAQ'
     if (world.isOverloaded) {
       return {
@@ -206,7 +265,7 @@ test('with no readings yet the bar says so instead of 0%', async ($, on) => {
   await ui.unmount()
 })
 
-test('Master prompt with a cold cache rewrites the draft alone', async ($, on) => {
+test('Master prompt with a cold cache rewrites the draft, and Undo restores it', async ($, on) => {
   const { world } = engine(on, { cacheMinutes: null, draft: 'add a pricing section with three plans' })
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
 
@@ -217,7 +276,7 @@ test('Master prompt with a cold cache rewrites the draft alone', async ($, on) =
     await ui.press({ key: 'master' })
 
     expect(world.forks).toHaveLength(0)
-    expect(world.completes.at(-1)).toContain('add a pricing section with three plans')
+    expect(world.completes.at(-1)?.prompt).toContain('add a pricing section with three plans')
     expect(world.fills).toEqual([world.reply])
     expect(world.box).toBe(world.reply)
 
@@ -240,6 +299,97 @@ test('Master prompt with a warm cache reads the conversation through a fork', as
   expect(world.forks).toHaveLength(1)
   expect(world.forks[0]).toContain('<draft>\nmake it faster\n</draft>')
   expect(world.box).toBe(world.reply)
+  await ui.unmount()
+})
+
+test('the rewrite runs on Opus 5.6 with thinking, knowing the project and the talk', async ($, on) => {
+  const { world } = engine(on, { cacheMinutes: null, draft: 'add a pricing section' })
+  world.files = {
+    'CLAUDE.md': 'Prices are in euros.',
+    'src/lessons.js': "export const lessons = [{ name: 'Surf camp', price: 420 }]",
+    'package-lock.json': 'pricing pricing',
+    '.env': 'PRICE_API=secret-value',
+  }
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'master' })
+
+  const [sent] = world.completes
+  expect(world.completes).toHaveLength(1)
+  expect(sent?.model).toBe('claude-opus-5-6')
+  expect(sent?.effort).toBe('high')
+  expect(sent?.thinking).toBe(true)
+  expect(sent?.prompt).toContain('Prices are in euros.')
+  // "pricing" finds the file that says "price", and shows what is in it.
+  expect(sent?.prompt).toContain("name: 'Surf camp', price: 420")
+  expect(sent?.prompt).toContain('Person: people ask what lessons cost')
+  expect(sent?.prompt).toContain('100 euro deposit')
+  // Keys are masked and .env is never opened.
+  expect(sent?.prompt).not.toContain('sk-live-123')
+  expect(sent?.prompt).not.toContain('secret-value')
+  expect(world.opened).not.toContain('.env')
+  await ui.unmount()
+})
+
+test('a session on another model still gets its rewrite from Opus 5.6', async ($, on) => {
+  const { world } = engine(on, { cacheMinutes: 30, draft: 'make it faster' })
+  world.sessionModel = 'claude-sonnet-5-6'
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'master' })
+
+  expect(world.forks).toHaveLength(0)
+  expect(world.completes.map(sent => sent.model)).toEqual(['claude-opus-5-6'])
+  expect(world.box).toBe(world.reply)
+  await ui.unmount()
+})
+
+test("where Opus 5.6 isn't available, the session's model does it and says so", async ($, on) => {
+  const { world } = engine(on, { cacheMinutes: null, draft: 'make it faster' })
+  world.sessionModel = 'claude-sonnet-5-6'
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  for (const answer of ['model_not_found', 'invalid_request'] as const) {
+    world.opus = answer
+    world.box = 'make it faster'
+    world.completes.length = 0
+    await ui.press({ key: 'master' })
+
+    expect(world.completes.map(sent => sent.model)).toEqual([
+      'claude-opus-5-6',
+      'claude-sonnet-5-6',
+    ])
+    expect(world.box).toBe(world.reply)
+    expect(world.toasts.at(-1)).toContain("Opus 5.6 isn't available")
+  }
+  await ui.unmount()
+})
+
+test('an image, a file or a link the rewrite dropped is put back', async ($, on) => {
+  const { world } = engine(on, {
+    cacheMinutes: null,
+    draft: 'fix this [Image #1] in @src/nav.css, see https://example.com/a.',
+  })
+  world.reply = 'Fix the nav in @src/nav.css.'
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  await ui.press({ key: 'master' })
+
+  expect(world.box).toBe('Fix the nav in @src/nav.css.\n\n[Image #1] https://example.com/a')
+  await ui.unmount()
+})
+
+test('a slash command is left as it is, with no model call', async ($, on) => {
+  const { world } = engine(on, { cacheMinutes: 30, draft: '/compact keep the plan' })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'master' })
+
+  expect(world.completes).toHaveLength(0)
+  expect(world.forks).toHaveLength(0)
+  expect(world.box).toBe('/compact keep the plan')
+  expect(world.toasts.at(-1)).toContain('slash commands')
   await ui.unmount()
 })
 
