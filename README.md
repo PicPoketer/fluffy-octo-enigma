@@ -1,4 +1,4 @@
-# fluffy-octo-enigma
+# Master prompt bar
 
 A bar for the prompt box, with usage rings, the prompt cache and a Master prompt button. There is one for the T3 Code desktop app and one for Claude Code.
 

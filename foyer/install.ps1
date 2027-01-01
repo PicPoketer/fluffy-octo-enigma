@@ -1,4 +1,4 @@
-# Foyer with the prompt bar, for the T3 Code desktop app on Windows. This file is the installer and the t3-foyer command.
+# Foyer with the Master prompt bar, for the T3 Code desktop app on Windows. This file is the installer and the t3-foyer command.
 #   irm https://github.com/PicPoketer/fluffy-octo-enigma/raw/HEAD/foyer/install.ps1 | iex
 # It is Foyer's own installer (https://github.com/git-pi-e/t3-foyer, MIT), except that it gets its builds from this repository.
 #

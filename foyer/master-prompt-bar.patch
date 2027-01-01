@@ -1,12 +1,12 @@
 diff --git a/docs/features.md b/docs/features.md
-index 624c9bcc3c72dc0839f25e1daee470a5abab38da..17388253364a8c219ef1d64a119b04b4760e9eed 100644
+index 624c9bcc3c72dc0839f25e1daee470a5abab38da..daba695053cb830492c5e2654466f2e384fbd1a7 100644
 --- a/docs/features.md
 +++ b/docs/features.md
 @@ -42,6 +42,27 @@ The names go when the thread's title needs the room. In a small window Context,
  
  ![A project's decisions in a thread](images/thread.jpg)
  
-+## The prompt bar
++## The Master prompt bar
 +
 +One line on top of the message box, on Home, in every thread and in side chats.
 +
@@ -76,7 +76,7 @@ index 76641fb080c400bca9e243212a4b74725f26ae76..bf3e55e194b9132af9fc1c77f2acc924
    "boxComments",
    "composerGlass",
 diff --git a/src/core/features.ts b/src/core/features.ts
-index 2c9f3c635b216be42ca7ae60c3734a52246c2450..56b1002f4113f3688bcc517b90826b78beeddc0b 100644
+index 2c9f3c635b216be42ca7ae60c3734a52246c2450..b05c320acce75f36dbea8136c17d97fe12601082 100644
 --- a/src/core/features.ts
 +++ b/src/core/features.ts
 @@ -161,6 +161,13 @@ export const FEATURE_GROUPS: ReadonlyArray<{
@@ -85,7 +85,7 @@ index 2c9f3c635b216be42ca7ae60c3734a52246c2450..56b1002f4113f3688bcc517b90826b78
        },
 +      {
 +        id: "promptBar",
-+        label: "Prompt bar",
++        label: "Master prompt bar",
 +        detail: "Context, limits and cache above the message box, with Master prompt and Compact",
 +        slots: ["composer"],
 +        needs: ["promptBar"],
@@ -312,7 +312,7 @@ index 0000000000000000000000000000000000000000..6bd7d59c990f2d189991f2c212bd99b2
 +}
 diff --git a/src/features/composer/PromptBar.tsx b/src/features/composer/PromptBar.tsx
 new file mode 100644
-index 0000000000000000000000000000000000000000..729b1c18aeb8a55285f9dc4cbb66e49d9d1e1c1f
+index 0000000000000000000000000000000000000000..57e89d8836f2633bdf060ba2311405e599f8f0a2
 --- /dev/null
 +++ b/src/features/composer/PromptBar.tsx
 @@ -0,0 +1,149 @@
@@ -383,7 +383,7 @@ index 0000000000000000000000000000000000000000..729b1c18aeb8a55285f9dc4cbb66e49d
 +  const { thread, canCompact, compact } = composer;
 +  useEffect(clearLeftovers, []);
 +  return (
-+    <div className="fy-prompt-bar" role="group" aria-label="Usage and prompt tools">
++    <div className="fy-prompt-bar" role="group" aria-label="Master prompt bar">
 +      <div>
 +        {thread ? <ThreadReadout composer={composer} thread={thread} /> : <Readout composer={composer} usage={NO_USAGE} isNew />}
 +        <div className="fy-prompt-tools">
@@ -1160,7 +1160,7 @@ index e4e275ffc5fdaa3c921e450ef7fc46af7f814eec..7dc1f7abaa7511c519f34595d69b24e1
    tag: '<path fill="currentColor" d="M243.31 136L144 36.69A15.86 15.86 0 0 0 132.69 32H40a8 8 0 0 0-8 8v92.69A15.86 15.86 0 0 0 36.69 144L136 243.31a16 16 0 0 0 22.63 0l84.68-84.68a16 16 0 0 0 0-22.63m-96 96L48 132.69V48h84.69L232 147.31ZM96 84a12 12 0 1 1-12-12a12 12 0 0 1 12 12"/>',
    users: '<path fill="currentColor" d="M117.25 157.92a60 60 0 1 0-66.5 0a95.83 95.83 0 0 0-47.22 37.71a8 8 0 1 0 13.4 8.74a80 80 0 0 1 134.14 0a8 8 0 0 0 13.4-8.74a95.83 95.83 0 0 0-47.22-37.71M40 108a44 44 0 1 1 44 44a44.05 44.05 0 0 1-44-44m210.14 98.7a8 8 0 0 1-11.07-2.33A79.83 79.83 0 0 0 172 168a8 8 0 0 1 0-16a44 44 0 1 0-16.34-84.87a8 8 0 1 1-5.94-14.85a60 60 0 0 1 55.53 105.64a95.83 95.83 0 0 1 47.22 37.71a8 8 0 0 1-2.33 11.07"/>',
 diff --git a/test/lab/check.mjs b/test/lab/check.mjs
-index ce02de942055188169098a6dca1eda7090236989..010423d2d20e0f78beb015babf4dd2ea4b2dcade 100644
+index ce02de942055188169098a6dca1eda7090236989..995d1282faef8e48affe7219340936a9caf0f994 100644
 --- a/test/lab/check.mjs
 +++ b/test/lab/check.mjs
 @@ -76,6 +76,7 @@ const SURFACES = {
@@ -1277,7 +1277,7 @@ index ce02de942055188169098a6dca1eda7090236989..010423d2d20e0f78beb015babf4dd2ea
 +  await clearDraft(page);
 +});
 +
-+await check("the prompt bar keeps to one line at every width, and asks no model for anything by itself", {}, async (page) => {
++await check("the Master prompt bar keeps to one line at every width, and asks no model for anything by itself", {}, async (page) => {
 +  const before = prompts().length;
 +  await openThread(page, "Museum map filters");
 +  await send(page, "Short");

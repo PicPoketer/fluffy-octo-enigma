@@ -1,8 +1,8 @@
-# Foyer with a prompt bar
+# Master prompt bar, for Foyer
 
 [Foyer](https://github.com/git-pi-e/t3-foyer) is a custom frontend for the [T3 Code](https://t3.codes) desktop app. This adds one line on top of its message box, on Home, in every thread and in side chats:
 
-![The bar above the message box](prompt-bar.png)
+![The bar above the message box](master-prompt-bar.png)
 
 - **Rings** for how full the context is, and how much of your 5-hour and 7-day limits is used. They turn yellow at 75% and red at 90%. Point at one for the details and the time it resets.
 - **Prompt cache**: `warm` with the minutes that are left, or `cold`.
@@ -22,7 +22,7 @@ The bar only shows what T3 Code knows already. A model is asked for something on
 
 If T3 Code shows Foyer already, that is all. Your looks, categories and settings stay. Otherwise the installer prints the three clicks that are left.
 
-- **Turn the bar off**: **Customize Foyer**, then **Prompt bar**.
+- **Turn the bar off**: **Customize Foyer**, then **Master prompt bar**.
 - **Go back to the Foyer you had**: `t3-foyer rollback` in a new terminal. Foyer's own installer brings its newest version back.
 
 ## When T3 Code updates
@@ -44,7 +44,7 @@ Claude Opus 5.6 writes the rewrite on your own Claude account, whatever model th
 
 | File | What it is |
 | --- | --- |
-| `prompt-bar.patch` | The whole change to Foyer, with its tests |
+| `master-prompt-bar.patch` | The whole change to Foyer, with its tests |
 | `build.sh` | Gets Foyer, adds the patch and builds it for one T3 Code version, on a Mac or on Linux |
 | `install.ps1` | Foyer's installer for Windows, set to get its builds from this repository |
 | `LICENSE` | Foyer's license (MIT) |

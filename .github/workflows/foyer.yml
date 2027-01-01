@@ -84,8 +84,9 @@ jobs:
       - run: foyer/build.sh "$VERSION"
       - run: |
           gh release view "$TAG" >/dev/null 2>&1 ||
-            gh release create "$TAG" --target "$GITHUB_SHA" --latest=false --title "Foyer with the prompt bar, for T3 Code $VERSION" \
-              --notes "[Foyer](https://github.com/git-pi-e/t3-foyer) with a [prompt bar](https://github.com/$GITHUB_REPOSITORY/tree/HEAD/foyer), built for T3 Code $VERSION. Unofficial, and not affiliated with Foyer or T3 Tools, Inc."
+            gh release create "$TAG" --target "$GITHUB_SHA" --latest=false --title "Foyer with the Master prompt bar, for T3 Code $VERSION" \
+              --notes "[Foyer](https://github.com/git-pi-e/t3-foyer) with the [Master prompt bar](https://github.com/$GITHUB_REPOSITORY/tree/HEAD/foyer), built for T3 Code $VERSION. Unofficial, and not affiliated with Foyer or T3 Tools, Inc."
+          gh release edit "$TAG" --title "Foyer with the Master prompt bar, for T3 Code $VERSION"
           gh release upload "$TAG" foyer/.work/t3-foyer.tar.gz --clobber
       # Each download is 85 MB, so only the newest ones stay.
       - run: |
