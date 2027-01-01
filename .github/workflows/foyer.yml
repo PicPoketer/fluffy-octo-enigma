@@ -1,0 +1,95 @@
+# Makes the downloads that foyer/install.ps1 gets, one release for each T3 Code version.
+name: Foyer builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: A T3 Code version without the v. Empty means the newest nightly and the newest stable one
+  # Only with the repository variable BUILDS set to on.
+  schedule:
+    - cron: "41 * * * *"
+  # Only tests the installer.
+  push:
+    paths: [foyer/install.ps1, .github/workflows/foyer.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      # Foyer's own test of its installer, run on this one.
+      - shell: bash
+        run: |
+          ref=$(sed -n 's/^ref=.*:-\([0-9a-f]*\)}$/\1/p' foyer/build.sh)
+          git clone -q --filter=blob:none --no-checkout https://github.com/git-pi-e/t3-foyer "$RUNNER_TEMP/t3-foyer"
+          cd "$RUNNER_TEMP/t3-foyer"
+          git checkout -q "$ref"
+          cp "$GITHUB_WORKSPACE/foyer/install.ps1" install.ps1
+          node --test --test-timeout=120000 test/install.test.mjs
+
+  plan:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && vars.BUILDS == 'on')
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.pick.outputs.versions }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          if [ -n "$ASKED" ]; then
+            newest=$ASKED
+          else
+            newest=$(gh api 'repos/pingdotgg/t3code/releases?per_page=60' --jq '
+              [.[] | select(.draft | not) | .tag_name | select(test("^v[0-9]")) | ltrimstr("v")]
+              | (map(select(contains("-nightly")))[:1] + map(select(contains("-") | not))[:1])[]')
+          fi
+          # The hourly run only makes what is missing.
+          missing=()
+          for version in $newest; do
+            [[ $version =~ ^[0-9A-Za-z.-]+$ ]] || { echo "Not a version: $version"; exit 1; }
+            if [ "$GITHUB_EVENT_NAME" != schedule ] || [ "$(gh release view "t3-v$version" -R "$GITHUB_REPOSITORY" --json assets \
+              --jq '[.assets[] | select(.state == "uploaded")] | length' 2>/dev/null)" != 1 ]; then
+              missing+=("$version")
+            fi
+          done
+          echo "versions=$(jq -cn '$ARGS.positional' --args "${missing[@]}")" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: [plan, installer]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.installer.result != 'failure' && needs.plan.outputs.versions != '[]' }}
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ${{ fromJSON(needs.plan.outputs.versions) }}
+    runs-on: ubuntu-latest
+    concurrency: foyer-${{ matrix.version }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ matrix.version }}
+      TAG: t3-v${{ matrix.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: foyer/build.sh "$VERSION"
+      - run: |
+          gh release view "$TAG" >/dev/null 2>&1 ||
+            gh release create "$TAG" --target "$GITHUB_SHA" --latest=false --title "Foyer with the prompt bar, for T3 Code $VERSION" \
+              --notes "[Foyer](https://github.com/git-pi-e/t3-foyer) with a [prompt bar](https://github.com/$GITHUB_REPOSITORY/tree/HEAD/foyer), built for T3 Code $VERSION. Unofficial, and not affiliated with Foyer or T3 Tools, Inc."
+          gh release upload "$TAG" foyer/.work/t3-foyer.tar.gz --clobber
+      # Each download is 85 MB, so only the newest ones stay.
+      - run: |
+          gh release list --limit 200 --json tagName --jq '
+            [.[].tagName | select(startswith("t3-v"))]
+            | (map(select(contains("-nightly")))[12:] + map(select(contains("-nightly") | not))[4:])[]' |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done

@@ -42,7 +42,7 @@ Answer `y` to add the marketplace, then pick the scope (user is first). Or from 
 claude plugin install prompt-bar --marketplace PicPoketer/fluffy-octo-enigma
 ```
 
-In the Desktop app, where `/plugin` doesn't run: click **+** next to the prompt box, then **Plugins**, **Add marketplace** with `PicPoketer/fluffy-octo-enigma`, then **Add plugin**. A plugin installed from the terminal at the user scope also loads in the Desktop app's Code tab.
+`/plugin` doesn't run in the Desktop app. A plugin installed from the terminal at the user scope also loads in the Desktop app's Code tab.
 
 It needs a recent Claude Code; it was built and tested on 2.1.354.
 
