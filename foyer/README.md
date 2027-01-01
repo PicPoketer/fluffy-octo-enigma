@@ -36,7 +36,7 @@ To have that done every hour, add a repository variable called `BUILDS` with the
 Claude Opus 5.6 writes the rewrite on your own Claude account, whatever model the chat runs on. Without that model, the one you have picked does it, and a message says so. Each press counts toward your limits.
 
 - It reads your draft, the latest part of the chat and, where that helps, a few of the project's files. Every request for permission is turned down, so it changes nothing.
-- It works in a side chat called Master prompt that is deleted when it is done. A chat that has no first message yet cannot have one, so then a thread with that name shows in the list for a moment.
+- It works in a side chat called Master prompt that is deleted when it is done. A chat that has no first message yet cannot have one, so then a thread with that name shows in the list for a moment. Without a project, T3 Code also keeps an empty folder for it in `.t3\scratch`, as it does for every chat without a project.
 - Press the button again to stop it. If you change your message in the meantime, your text stays and **Use rewrite** swaps the two.
 - Links, `@files` and terminal excerpts from your draft are put back if the rewrite drops them. Slash commands are left alone.
 
